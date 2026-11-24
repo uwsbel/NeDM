@@ -1,9 +1,13 @@
 # Pool (billiards): the 3T against its architecture ablations
 
-> **Record of the original runs.** The numbers and figures below come from the first implementation of this
-> ablation, in the NRDLab code base. Scripts, run folders and `nrdlab` commands named in this text are that
-> implementation's and are not in this repository. The NeDM implementation is `nedm.contact_nrd.arch_ablation`
-> ([`contact_nrd/arch_ablation/README.md`](../README.md)). Result files named here are in `artifacts/contact_nrd/arch_ablation/pool/`.
+> **Record of the stored runs, an earlier design.** The numbers and figures below come from runs of the NRDLab code
+> base on the AMD cluster. The pool's 3M, 1T and 1M are **not the setups of the other cases**
+> ([`../README.md`](../README.md)): they use the first training recipe (the 3T's loss, not the unified
+> loss), a plain MLP trunk and unmatched sizes. No pool run of the study's 3M, 1T and 1M setups exists.
+> The job script is copied, unchanged, to
+> [`scripts/contact_nrd/arch_ablation/original_jobs/recipes/contact_nrd/hpcfund/`](../../../scripts/contact_nrd/arch_ablation/original_jobs/recipes/contact_nrd/hpcfund)
+> and the evaluation to `original_jobs/reproduce/pool_arch/`; other `nrdlab` commands named in this text are not in
+> this repository. The result files and checkpoints are on the Hub (`uwsbel/NeDM`, `contact_nrd/arch_ablation/pool/`).
 
 The contact NRD study's pool case (`ContactNRD-Pool`): a cue ball A strikes ball B on a 2.54 m x 1.27 m
 table with four cushions; the test asks where ball B is 2.0 s after the shot. The study's model, the

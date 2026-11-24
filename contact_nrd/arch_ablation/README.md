@@ -7,119 +7,98 @@ matters, with a 2 × 2:
 | | Three networks | One network |
 | --- | --- | --- |
 | **Transformer trunk** | 3T (the contact NRD) | 1T |
-| **MLP trunk** | 3M | 1M |
+| **Residual MLP trunk** | 3M | 1M |
 
-Only the trunk (the part that mixes the tokens) changes between T and M; only the number of networks
-changes between 3 and 1.
+One setup per cell, the same on every case, and one stored run per setup and case:
 
-**[`training_setup.md`](training_setup.md) compares how every model was trained**: data, sizes,
-networks, schedule, selection, and what is not matched.
+| Setup | Networks | Trunk | Training |
+| --- | --- | --- | --- |
+| **3T** | three (core, collision, contact) | transformer: 4 layers, 4 heads, width 128, FFN 512 | the released contact NRD |
+| **3M** | three | residual MLP with the 3T's depth and widths: 4 blocks, 128 → 512 → 128 | the 3T's schedule |
+| **1T** | one | causal transformer over one token per step: 6 layers, 8 heads | unified loss |
+| **1M** | one | residual MLP: 2 blocks at width 512 | unified loss and the linear path |
 
-## Code
+The 3M and the 1M use the same block, `x + Linear(GELU(Linear(LayerNorm(x))))` over the flattened tokens, and differ
+in shape only: each follows its own T model. The original scripts and the run names call the 3M's trunk `encoder`
+(`MLPEncoder`). [`training_setup.md`](training_setup.md) gives the training of every setup.
 
-Everything runs from this repository alone, on `nedm.contact_nrd`; no simulator.
+Cases: [`bouncing_ball/`](bouncing_ball/README.md), [`pool/`](pool/README.md),
+[`so101_push_t/`](so101_push_t/README.md), [`g1_locomotion/`](g1_locomotion/README.md).
 
-The source is in [`src/nedm/contact_nrd/arch_ablation/`](../../src/nedm/contact_nrd/arch_ablation), one module per architecture:
+## Results at a glance
 
-| Module | Contents |
+Lower is better. Seed 61; the 3T is the released model.
+
+| Case (metric) | 3T | 3M | 1T | 1M |
+| --- | --- | --- | --- | --- |
+| SO101 push-T (T position at 4 s, median / p95, mm) | **0.44** / 2.35 | 0.80 / 36.51 | 0.84 / **2.29** | 1.06 / 3.08 |
+| SO101 push-T (test motion score) | **0.0044** | 0.0618 | 0.0045 | 0.0057 |
+| G1 (test motion score) | 3.009 | 3.458 | **1.778** | 2.022 |
+| Bouncing ball (position at 1.7 s, median, mm) | **0.90** | 1.05 | 33.4 | 14.7 (another network, see below) |
+| Pool (ball B at 2.0 s, median, mm) | **0.69** | no run of this setup | no run of this setup | no run of this setup |
+
+- **Pool.** The stored pool 3M, 1T and 1M are an earlier design, not the setups above; see [`pool/`](pool/README.md).
+- **Ball 1M.** It is the 3M's core network alone, trained with the unified loss, not the step-token 1M of push-T and
+  G1; see [`bouncing_ball/`](bouncing_ball/README.md).
+- **Sizes.** The G1 one-network models have about twice the 3T's parameters; the push-T ones are within 3 % of it.
+
+## Where everything is
+
+| What | Where |
 | --- | --- |
-| [`arch_3t.py`](../../src/nedm/contact_nrd/arch_ablation/arch_3t.py) | The 3T: the contact NRD and its trainer, unchanged |
-| [`arch_3m.py`](../../src/nedm/contact_nrd/arch_ablation/arch_3m.py) | The 3M: the contact NRD with its three trunks replaced by residual MLPs of the same size; trained by `nedm.contact_nrd.train` itself with the trunks swapped |
-| [`arch_1t.py`](../../src/nedm/contact_nrd/arch_ablation/arch_1t.py) | The 1T: the causal transformer backbone and its sizes |
-| [`arch_1m.py`](../../src/nedm/contact_nrd/arch_ablation/arch_1m.py) | The 1M: the 1T with a residual MLP in place of the attention blocks, and its sizes |
-| [`common.py`](../../src/nedm/contact_nrd/arch_ablation/common.py) | Shared by 3M and 1M: the residual MLP. Shared by all: the motion score |
-| [`one_net.py`](../../src/nedm/contact_nrd/arch_ablation/one_net.py) | Shared by 1T and 1M: the network around the backbone, and the adapter that puts a one-network model behind the contact NRD's calls |
-| [`one_train.py`](../../src/nedm/contact_nrd/arch_ablation/one_train.py) | Shared by 1T and 1M: the contact NRD's co-training with one network |
-| [`checkpoints.py`](../../src/nedm/contact_nrd/arch_ablation/checkpoints.py) | The four architectures by name; checkpoint loading for all four |
-| [`train.py`](../../src/nedm/contact_nrd/arch_ablation/train.py) | `python -m nedm.contact_nrd.arch_ablation.train --arch 3t\|3m\|1t\|1m` |
-| [`test.py`](../../src/nedm/contact_nrd/arch_ablation/test.py) | `python -m nedm.contact_nrd.arch_ablation.test`: all four on a test directory, by the contact NRD's test |
+| Results and checkpoints of the stored runs | The Hugging Face dataset `uwsbel/NeDM`, folder `contact_nrd/arch_ablation/` (its `README.md` has the full tables, its `MANIFEST.md` the run behind every file) |
+| The scripts that trained and scored the stored runs | [`scripts/contact_nrd/arch_ablation/original_jobs/`](../../scripts/contact_nrd/arch_ablation/original_jobs): unchanged copies of the NRDLab scripts. They run in an NRDLab checkout, not in NeDM |
+| A local copy of the results | `artifacts/contact_nrd/arch_ablation/` of the checkout (not in git) |
 
-The scripts are in [`scripts/contact_nrd/arch_ablation/`](../../scripts/contact_nrd/arch_ablation), one folder per study case:
+### The original scripts
 
-| Path | Contents |
-| --- | --- |
-| [`reproduce.sh`](../../scripts/contact_nrd/arch_ablation/reproduce.sh) | One case end to end: download, 3M, 1T, 1M, test |
-| `<case>/train.sbatch` | The case's three training runs as one Slurm array job (4 h limit; submit again to resume): [`bouncing_ball`](../../scripts/contact_nrd/arch_ablation/bouncing_ball/train.sbatch), [`pool`](../../scripts/contact_nrd/arch_ablation/pool/train.sbatch), [`so101_push_t`](../../scripts/contact_nrd/arch_ablation/so101_push_t/train.sbatch), [`g1_locomotion`](../../scripts/contact_nrd/arch_ablation/g1_locomotion/train.sbatch) |
-| `<case>/*.py` | The case's figures, from the stored results of the original runs (also [`go2/`](../../scripts/contact_nrd/arch_ablation/go2)); [`layout.py`](../../scripts/contact_nrd/arch_ablation/layout.py) says where those are |
+Paths under `scripts/contact_nrd/arch_ablation/original_jobs/`, as in the NRDLab repository.
 
-The tests are in [`tests/contact_nrd/arch_ablation/`](../../tests/contact_nrd/arch_ablation), one folder per study case:
-`<case>/test_networks.py` gives the case's system and the sizes its four networks must have, and runs the checks of
-[`checks.py`](../../tests/contact_nrd/arch_ablation/checks.py) on it (sizes, calls and checkpoints; CPU, no data).
+| Case | Setup | Job script | Code it runs |
+| --- | --- | --- | --- |
+| SO101 push-T | 3M | `reproduce/hpcfund/three_mlp_encoder_train.sbatch` (task 2) | `reproduce/so101_ablation/train.py --arch 3m --mlp encoder` |
+| SO101 push-T | 1T | `reproduce/hpcfund/unified_1net_train.sbatch` (task 4) | `reproduce/so101_ablation/train.py --arch 1t --loss unified` |
+| SO101 push-T | 1M | `reproduce/hpcfund/one_mlp_linear_train.sbatch` | `reproduce/so101_ablation/train.py --arch 1m --linear --loss unified` |
+| G1 | 3M | `reproduce/hpcfund/three_mlp_encoder_train.sbatch` (task 1) | `reproduce/g1_ablation/train.py --arch 3m --mlp encoder` |
+| G1 | 1T | `reproduce/hpcfund/unified_1net_train.sbatch` (task 2) | `reproduce/g1_1t_fair/train.py --loss unified` |
+| G1 | 1M | `reproduce/hpcfund/one_mlp_linear_train.sbatch` | `reproduce/g1_ablation/train.py --arch 1m --budget original --linear --loss unified` |
+| Bouncing ball | 3M | `reproduce/ball_mlp/job_3m.sbatch` | `reproduce/ball_mlp/train_3m.py` |
+| Bouncing ball | 1T | `reproduce/ball_1t_fair/job_1t_unified.sbatch` | `reproduce/ball_1t_fair/train.py --loss unified` |
+| Bouncing ball | 1M | `reproduce/ball_mlp/job_1m_unified.sbatch` | `reproduce/ball_mlp/train_1m.py --loss unified` |
+| Pool (earlier design) | 3M, 1T, 1M | `recipes/contact_nrd/hpcfund/pool_arch.sbatch` | NRDLab's `ContactNRD-Pool-3Mlp`, `-1Transformer` and `-1Mlp` tasks; `reproduce/pool_arch/evaluate.py` |
 
-The 3T is not retrained: it is the released contact NRD checkpoint, or `python -m nedm.contact_nrd.train`.
+Shared code: `reproduce/g1_ablation/nets.py` (the networks of push-T and G1), `reproduce/ball_mlp/mlp.py` (the
+residual MLP trunk of the 3M), `reproduce/ball_1t_fair/unified.py` (the unified loss),
+`reproduce/g1_1t_fair/train.py` (the one-network model, its linear path, the motion score). Each folder's `test.py`,
+`horizon_eval.py` and `scene.py` wrote the score, horizon and scene files.
 
-## Data and results
+The copies are unchanged, so they also hold what this study no longer keeps: the three `hpcfund` job scripts have
+array tasks for Go2 on rigid ground, and the training scripts have options for earlier variants (`--mlp flat`,
+`--mlp shrink`, `--loss 3t`). They import the `nrdlab` package and a few NRDLab scripts that are not copied here.
 
-Both are kept in `artifacts/` of the checkout, as the contact NRD's own data and runs are. `artifacts/` is not in git.
+## The NeDM implementation
 
-| Folder | Contents |
-| --- | --- |
-| `artifacts/contact_nrd/<case>/{train,test,models}/` | The released contact NRD data and 3T checkpoints (`reproduce.sh` downloads them; `DATA_ROOT` points at an existing copy) |
-| `artifacts/contact_nrd/arch_ablation/runs/<case>_<arch>_s<seed>/` | The runs of `reproduce.sh` |
-| `artifacts/contact_nrd/arch_ablation/<case>/` | Scores and figures: `test_scores_nedm.json` from `reproduce.sh`, and the stored results of the original runs |
-| `artifacts/contact_nrd/arch_ablation/videos/` | The three videos of the original runs |
-
-The stored results of the original runs were copied from the NRDLab data folder (`$NRDLAB_DATA/arch_ablation/`,
-default `~/Documents/nrdlab/data`). The original runs themselves (`$NRDLAB_DATA/runs/...`, named in the case READMEs)
-are not copied.
-
-## Running
+[`src/nedm/contact_nrd/arch_ablation/`](../../src/nedm/contact_nrd/arch_ablation),
+[`reproduce.sh`](../../scripts/contact_nrd/arch_ablation/reproduce.sh), `<case>/train.sbatch` and the tests in
+[`tests/contact_nrd/arch_ablation/`](../../tests/contact_nrd/arch_ablation) are a separate implementation on NeDM's
+own contact NRD code. **It did not produce the stored results, and it implements an earlier design**: a 3M whose
+trunks are sized to the 3T's parameter count (2 blocks at width 256), and a 1T and 1M trained with the 3T's three
+balanced loss terms, without the unified loss and without the linear path. The checkpoints on the Hub are in NRDLab's
+formats and do not load with `nedm.contact_nrd.arch_ablation.checkpoints.load_model`.
 
 ```bash
 scripts/contact_nrd/arch_ablation/reproduce.sh pool            # likewise bouncing_ball, so101_push_t, g1_locomotion
-scripts/contact_nrd/arch_ablation/reproduce.sh pool 1t test    # single steps
-TRAIN_ARGS=--smoke scripts/contact_nrd/arch_ablation/reproduce.sh bouncing_ball 3m 1t 1m   # a pipeline check, a few updates
-PYTHONPATH=src python -m unittest discover -s tests/contact_nrd/arch_ablation -t .   # or one case: tests.contact_nrd.arch_ablation.pool.test_networks
-sbatch scripts/contact_nrd/arch_ablation/pool/train.sbatch   # on a cluster: the case's 3M, 1T and 1M as one array job
+PYTHONPATH=src python -m unittest discover -s tests/contact_nrd/arch_ablation -t .
 ```
 
-A full run takes several hours on one GPU; an interrupted run continues from its last check when the same
-command is run again. An existing run folder is always continued, so give `RUN_TAG` when a setting changes (the
-smoke check uses `_smoke` by itself). Needs `torch` and `numpy` (`environment.nedm.yml` or `requirements.txt`), plus
-`huggingface_hub` for the download.
+The figure scripts `<case>/*.py` in [`scripts/contact_nrd/arch_ablation/`](../../scripts/contact_nrd/arch_ablation)
+redraw from the stored result files; [`layout.py`](../../scripts/contact_nrd/arch_ablation/layout.py) says where
+those are.
 
-## The systems
+## Known limitations
 
-| System | Folder | NeDM implementation | Stored results of the original runs |
-| --- | --- | --- | --- |
-| Bouncing ball | [`bouncing_ball/`](bouncing_ball/README.md) | 3M, 1T, 1M | 3T, 3M, two 1Ts, 1M, in variants that are not ported |
-| Pool | [`pool/`](pool/README.md) | 3M, 1T, 1M | 3T, 3M, 1T, 1M, in variants that are not ported |
-| SO101 push-T | [`so101_push_t/`](so101_push_t/README.md) | 3M, 1T, 1M | 3T, 3M, 1T, 1M |
-| G1 locomotion | [`g1_locomotion/`](g1_locomotion/README.md) | 3M, 1T, 1M | 3T, 3M, 1T, 1M |
-| Go2, rigid ground | [`go2/`](go2/README.md) | not ported | 3T, 1T, 1M (the 3M run was not finished) |
-
-Each folder's README is the record of that case's original runs.
-
-## What the NeDM implementation is, and is not
-
-The study was first run with another code base, NRDLab, whose contact NRD objective reproduces
-`nedm.contact_nrd.train`. `nedm.contact_nrd.arch_ablation` is a port of that study onto NeDM's own contact NRD code.
-
-**Checked**
-
-- The networks have the sizes of the original runs to the parameter: SO101 3M 2 420 086, 1T 2 487 496,
-  1M 2 421 128; G1 3M 2 531 477, 1T 2 506 632, 1M 2 530 376.
-- All three architectures train, check, resume and finish on a subset of each of the four cases, and the test
-  scores all four, including a released 3T checkpoint.
-- The unit tests pass.
-
-**Not checked**
-
-- No full-length run has been made with the port, so the stored numbers have not been reproduced with it. A
-  resumed or repeated run is not bit-identical to the original in any case: the random draws differ.
-
-**Not ported**
-
-- **Go2.** NeDM has no Go2 model, data loader or objective.
-- **The original ball and pool variants.** The port trains one design on every case, the size-matched one of
-  G1 and SO101. The ball's and the pool's stored results come from other variants (unmatched sizes, and for the
-  ball the core network alone as the one-network model); see their READMEs.
-- **The unified loss** of the ball case.
-- **Two choices of the original G1 and SO101 runs.** The port's 3M is selected on the official score, as its
-  trainer is the 3T's; the original G1 3M was selected on the motion score. The original SO101 models were
-  trained on the larger push-T corpus and compared with that corpus's 3T; `reproduce.sh` does that only with the
-  settings in its header.
-- **Error-against-horizon evaluation and the pool rollouts.** The stored `horizon_errors.*`, `results.json` and
-  `rollouts.npz` were written by the original scripts; the figure scripts only redraw from them.
-
-The 1T-against-1M comparison on the paper's own models (HMMWV, M113, arm) is not part of this study.
+- **One seed per setup** (61), except the released 3T (61 and 62). Small differences between rows are not resolved.
+- **The comparison is between complete recipes.** The one-network models also read the command history, get no
+  contact label as a target, and are trained with the unified loss; the 3T and the 3M read the current command only.
+- **Parameter counts are not matched everywhere** (the tables in the case READMEs give them).
+- **No pool run of the 3M, 1T and 1M setups exists**, and the ball's 1M is another network.
