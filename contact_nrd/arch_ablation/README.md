@@ -42,6 +42,58 @@ Lower is better. Seed 61; the 3T is the released model.
   G1; see [`bouncing_ball/`](bouncing_ball/README.md).
 - **Sizes.** The G1 one-network models have about twice the 3T's parameters; the push-T ones are within 3 % of it.
 
+## Results in full
+
+The same tables as the Hub's `contact_nrd/arch_ablation/README.md`. Every score is an open-loop rollout against
+recorded test episodes; lower is better for every error and score.
+
+### SO101 push-T (1,000 test episodes)
+
+| Setup | Shape | Parameters | Motion score | Target position, median (mm) | Target position, p95 (mm) | Target angle, median (rad) | Contact events right |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 3T | 4 layers, 4 heads, width 128 | 2,420,190 | 0.0044 | 0.44 | 2.35 | 0.0044 | 72.3 % |
+| 3M | 4 blocks, 128 → 512 → 128 | 2,296,670 | 0.0618 | 0.80 | 36.51 | 0.0087 | 68.6 % |
+| 1T | 6 layers, 8 heads, width 184 | 2,487,496 | 0.0045 | 0.84 | 2.29 | 0.0093 | not predicted |
+| 1M | 2 blocks, width 512, hidden 929 | 2,421,960 | 0.0057 | 1.06 | 3.08 | 0.0078 | not predicted |
+
+### G1 locomotion (3,608 test episodes)
+
+The motion score is the evaluation score without the two contact-event terms, so it compares setups that do and do
+not predict contacts. The full score exists only for setups that predict contacts. The released 3T was selected on
+the full score (7 terms); the 3M, 1T and 1M were selected on the motion score (its 5 terms without contact events).
+
+| Setup | Shape | Parameters | Motion score | Full score |
+| --- | --- | --- | --- | --- |
+| 3T, seed 61 | 4 layers, 4 heads, width 128 | 2,530,941 | 3.009 | 4.951 |
+| 3T, seed 62 | 4 layers, 4 heads, width 128 | 2,530,941 | 2.974 | 4.888 |
+| 3M | 4 blocks, 128 → 512 → 128 | 2,243,581 | 3.458 | 5.450 |
+| 1T | 6 layers, 8 heads, width 256 | 4,829,696 | 1.778 | not predicted |
+| 1M | 2 blocks, width 512, hidden 1,986 | 4,839,389 | 2.022 | not predicted |
+
+### Bouncing ball (1,800 test shots)
+
+Median position error at the last scored step (step 85, 1.7 s, after the floor and wall contacts).
+
+| Setup | Shape | Parameters | Median position error |
+| --- | --- | --- | --- |
+| 3T, seed 61 | 4 layers, 4 heads, width 128 | 2,397,853 | 0.90 mm |
+| 3T, seed 62 | 4 layers, 4 heads, width 128 | 2,397,853 | 0.90 mm |
+| 3M | 4 blocks, 128 → 512 → 128 | 2,110,493 | 1.05 mm |
+| 1T | 6 layers, 8 heads, width 256 | 4,795,648 | 33.4 mm |
+| 1M | the 3M's core network alone (4 blocks, 128 → 512 → 128) | 648,556 | 14.7 mm |
+
+### Pool (4,800 test episodes)
+
+The pool's 3M, 1T and 1M are an **earlier design**, not the setups above ([`pool/`](pool/README.md)).
+
+| Setup | Parameters | Target position, median (mm) | Target position, p95 (mm) | Path error, median (mm) | Contact events right |
+| --- | --- | --- | --- | --- | --- |
+| 3T, seed 61 | 2,404,916 | 0.69 | 2.41 | 0.41 | 4,787 |
+| 3T, seed 62 | 2,404,916 | 0.64 | 2.52 | 0.38 | 4,783 |
+| 3M (earlier design) | 5,275,828 | 0.82 | 2.86 | 0.50 | 4,780 |
+| 1M (earlier design) | 1,647,363 | 4.63 | 13.15 | 2.99 | not predicted |
+| 1T (earlier design) | 799,619 | 5.74 | 16.41 | 3.53 | not predicted |
+
 ## Where everything is
 
 | What | Where |
