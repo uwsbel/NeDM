@@ -22,7 +22,10 @@ updates. The run's name gets ``_unified``.
 ``--mlp shrink`` / ``--mlp encoder`` (3M only, see ``reproduce/g1_ablation/nets.py``): the 3M
 with its tokens shrunk before flattening (the same parameter count), or with the ball 3M's
 ``MLPEncoder`` as each trunk (its parameter count is not matched). The run's name gets
-``_shrink`` / ``_encoder``.
+``_shrink`` / ``_encoder``. ``--mlp encoder_matched``: that ``MLPEncoder`` with each trunk's FFN
+width solved for the parameters of the ``TokenEncoder`` it replaces, everything else unchanged
+(core FFN 658, collision and contact 499, in place of 512; 2 420 030 parameters). The name gets
+``_encoder_matched``.
 
 ``--linear`` (1T / 1M only): the 3T's linear path on the one network
 (``reproduce/g1_1t_fair/train.py``, ``OneTransformer``): a ridge fit of the one-step change on the
@@ -35,7 +38,7 @@ LayerNorms (``nets.MLPBackbone``; its Linears have no bias already), at the 1M's
 run's name gets ``_nobias``.
 
 Every model is sized to the 3T's 2 420 190 parameters (the ``MLPEncoder`` 3M excepted). Runs go to
-``runs/ContactNRD-SO101PushT/train-model-ablation/<time>_so101_<arch>[_shrink|_encoder][_unified][_lin][_nobias]_s<seed>``. A run stopped by
+``runs/ContactNRD-SO101PushT/train-model-ablation/<time>_so101_<arch>[_shrink|_encoder|_encoder_matched][_unified][_lin][_nobias]_s<seed>``. A run stopped by
 the time limit continues from its last check when the same command is run again; a finished run
 is not trained again.
 """

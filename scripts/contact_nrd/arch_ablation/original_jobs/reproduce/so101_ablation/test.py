@@ -97,7 +97,8 @@ for run in runs:
     label = cfg["arch"].upper() + (" unified" if cfg.get("loss") == "unified" else "")
     label += ", linear path" if cfg["sizes"].get("linear") else ""
     label += ", no bias" if cfg["sizes"].get("no_bias") else ""
-    label += {"shrink": ", shrunk tokens", "encoder": ", MLPEncoder"}.get(
+    label += {"shrink": ", shrunk tokens", "encoder": ", MLPEncoder",
+              "encoder_matched": ", MLPEncoder (FFN solved)"}.get(
         cfg["sizes"].get("mlp"), "")
     r = rows[run.root.name] = row(h, label, cfg["parameters"], contacts=not one_net)
     print(f"{run.root.name}: motion {r['motion_score']:.4f}", flush=True)

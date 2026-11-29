@@ -28,6 +28,12 @@ T model's own:
   ``MLPEncoder`` (``../ball_mlp/mlp.py``): ``Linear(K*d -> d)``, then the transformer's own
   number of blocks at its own FFN width, ``LayerNorm``. Nothing is solved, so the parameter count
   is **not** the transformer's (it follows the number of tokens).
+* **3M, MLPEncoder, matched** (``mlp="encoder_matched"``): the same ``MLPEncoder`` (input layer,
+  width and number of blocks unchanged) with each trunk's FFN width solved for the parameters of
+  the ``TokenEncoder`` it replaces.
+* **1T, FFN solved** (``one_config(..., solve_ffn=True)``): the 1T at its width (the closest
+  multiple of 8) with the blocks' FFN width, 4 x width otherwise, solved for the target. For the
+  cases where a step of 8 in the width leaves the count more than 3 % off.
 """
 
 from __future__ import annotations
@@ -72,8 +78,9 @@ INPUT_SHARE = 0.27
 """Shrunk tokens: the most of a trunk's parameters its input layers may take (the ball 3M's)."""
 
 
-MLPS = ("flat", "shrink", "encoder")
-"""The 3M's trunks: the residual MLP over flat or shrunk tokens, or the ball's MLPEncoder."""
+MLPS = ("flat", "shrink", "encoder", "encoder_matched")
+"""The 3M's trunks: the residual MLP over flat or shrunk tokens, or the ball's MLPEncoder (as it
+is, or with its FFN width solved for the TokenEncoder's parameters)."""
 
 
 def _ball() -> object:
@@ -211,15 +218,21 @@ class OneNet(OneTransformer):
     """The G1 1T of ``reproduce/g1_1t_fair`` (same head, statistics, ``features``,
     ``change``) with the study's backbone (``trunk="transformer"``) or the residual MLP
     (``trunk="mlp"``). ``linear``: with the 3T's ridge-fitted linear path (``OneTransformer``).
-    ``no_bias`` (MLP only): ``MLPBackbone`` without its position embedding and LayerNorm biases."""
+    ``no_bias`` (MLP only): ``MLPBackbone`` without its position embedding and LayerNorm biases.
+    ``ffn`` (transformer only): the blocks' FFN width in place of the study's 4 x width."""
 
     def __init__(self, trunk: str, cfg: CausalTransformerCfg, state_dim: int, action_dim: int,
                  mlp_hidden: int | None = None, linear: bool = False,
-                 no_bias: bool = False) -> None:
+                 no_bias: bool = False, ffn: int | None = None) -> None:
         super().__init__(cfg, state_dim, action_dim, linear)
         self.trunk = trunk
         if trunk == "transformer":
             self.backbone = StudyBackbone(state_dim + action_dim, cfg)
+            if ffn is not None:  # the block's Linear(d, 4d), GELU, Linear(4d, d), Dropout
+                d = cfg.n_embd
+                for block in self.backbone.blocks:
+                    block.mlp[0] = nn.Linear(d, ffn, bias=False)
+                    block.mlp[2] = nn.Linear(ffn, d, bias=False)
             self.backbone.apply(_study_init)
         elif trunk == "mlp":
             assert mlp_hidden is not None
@@ -230,10 +243,13 @@ class OneNet(OneTransformer):
 
 
 def one_config(trunk: str, history: int, state_dim: int, action_dim: int,
-               target: int = REFERENCE_3T_PARAMETERS, width: int | None = None) -> dict:
+               target: int = REFERENCE_3T_PARAMETERS, width: int | None = None,
+               solve_ffn: bool = False) -> dict:
     """Sizes of a 1T / 1M with about ``target`` parameters.
 
     1T: the width (a multiple of 8 heads x 8) closest to the target, or ``width`` if given.
+    ``solve_ffn``: then the blocks' FFN width (4 x width otherwise) closest to the target, as
+    ``ffn``.
     1M: the 1T's token embedding (the 1T's width at the same target, or ``width``) and the
     residual MLP's hidden width solved for the rest.
     """
@@ -242,7 +258,13 @@ def one_config(trunk: str, history: int, state_dim: int, action_dim: int,
             width = min(range(64, 513, 8),
                         key=lambda w: abs(count(OneNet("transformer", transformer_cfg(history, w),
                                                        state_dim, action_dim)) - target))
-        return {"trunk": trunk, "width": width, "mlp_hidden": None}
+        out = {"trunk": trunk, "width": width, "mlp_hidden": None}
+        if solve_ffn:
+            cfg = transformer_cfg(history, width)
+            base = count(OneNet("transformer", cfg, state_dim, action_dim))  # FFN 4 x width
+            per = 2 * width * cfg.n_layer  # parameters per unit of FFN width (no bias)
+            out["ffn"] = max(1, 4 * width + round((target - base) / per))
+        return out
     width = width or one_config("transformer", history, state_dim, action_dim, target)["width"]
     cfg = transformer_cfg(history, width)
     fixed = count(OneNet("mlp", cfg, state_dim, action_dim, mlp_hidden=1)) - count(
@@ -254,7 +276,7 @@ def one_config(trunk: str, history: int, state_dim: int, action_dim: int,
 def build_one(config: dict, history: int, state_dim: int, action_dim: int) -> OneNet:
     return OneNet(config["trunk"], transformer_cfg(history, config["width"]), state_dim,
                   action_dim, config["mlp_hidden"], config.get("linear", False),
-                  config.get("no_bias", False))
+                  config.get("no_bias", False), config.get("ffn"))
 
 
 # ---- three networks ------------------------------------------------------------------------------
@@ -274,7 +296,9 @@ def three_mlp_config(net: nn.Module, mlp: str = "flat") -> dict:
     ``mlp="shrink"``: with the tokens shrunk before flattening (``shrunk_token``); each entry
     then holds its ``shrink`` and the share of the MLP its input layers take.
     ``mlp="encoder"``: the ball's ``MLPEncoder`` with the TokenEncoder's FFN width and depth;
-    each entry holds those (``ffn``, ``layers``) and its parameters, which are not matched."""
+    each entry holds those (``ffn``, ``layers``) and its parameters, which are not matched.
+    ``mlp="encoder_matched"``: that ``MLPEncoder`` with its FFN width solved for the
+    TokenEncoder's parameters."""
     if mlp not in MLPS:
         raise ValueError(f"mlp must be one of {MLPS}, not {mlp!r}")
     shrink = mlp == "shrink"
@@ -284,9 +308,13 @@ def three_mlp_config(net: nn.Module, mlp: str = "flat") -> dict:
         d = tn.e_action.numel()
         tokens = 2 + net.k * tn.P + tn.P  # query, fixed, K x P state tokens, P action tokens
         target = count(tn.trunk)
-        if mlp == "encoder":
+        if mlp in ("encoder", "encoder_matched"):
             ffn, layers = tn.trunk.blocks[0]["fc1"].out_features, len(tn.trunk.blocks)
             encoder = _ball().MLPEncoder(tokens, d, ffn, layers)
+            if mlp == "encoder_matched":
+                per = layers * (2 * d + 1)  # parameters per unit of FFN width
+                ffn = max(1, ffn + round((target - count(encoder)) / per))
+                encoder = _ball().MLPEncoder(tokens, d, ffn, layers)
             out[name] = {"tokens": tokens, "d": d, "ffn": ffn, "layers": layers,
                          "replaces": target, "parameters": count(encoder),
                          "input_share": count(encoder.inp) / count(encoder)}

@@ -1,6 +1,6 @@
-"""G1 open-loop error against time, by family (3 x 4): 1T, 1M, 3T, 3M (seed 61).
+"""G1 open-loop error against time, by family (3 x 4): 1T and 1M (unified loss), 3T, 3M (shrunk tokens), seed 61, README.
 
-Reads ``horizon_errors.npz`` (in ``artifacts/contact_nrd/arch_ablation/g1_locomotion/``, a stored result of the original runs): one open-loop trace per test
+Reads ``horizon_errors.npz`` (in ``artifacts/contact_nrd/arch_ablation/g1_locomotion/``, a stored result of the original runs: NRDLab's ``horizon_eval.py``): one open-loop trace per test
 episode from its first state, with the robot's position, orientation and joint RMS errors. One row
 per error, one column per family (nominal, difficult: 10 s; probe_drop: 1.2 s; probe_landing:
 1.5 s), each on its episodes that reach that length, up to it. All four models in every panel. Line: the
@@ -27,15 +27,18 @@ D = np.load(RESULTS / "horizon_errors.npz")
 H = D["horizons_s"]
 
 BLUE, GREEN, RED, PURPLE = "#1f5fb4", "#12936b", "#d1352b", "#8a3fb0"
+MAGENTA = "#d63a8f"
 INK, MUTED, GRID = "#0b0b0b", "#52514e", "#e4e3df"
 DEG = 180 / math.pi
 
 SERIES = [  # (key, label, colour)
     ("3t_seed61", "3T: 3 networks, transformer 4 layers x 4 heads, width 128 (2.53 M)", BLUE),
-    ("1t_seed61", "1T: 1 network, transformer 6 layers x 8 heads, width 256 (4.83 M)", GREEN),
-    ("3m_seed61", "3M: 3 networks, residual MLP 2 blocks, width 256 (2.53 M)", RED),
-    ("1m_seed61", "1M: 1 network, residual MLP 2 blocks, width 512, hidden 1986 (4.83 M)",
-     PURPLE),
+    ("1t_unified_seed61", "1T: 1 network, transformer 6 layers x 8 heads, width 256 (4.83 M),"
+     " unified loss", GREEN),
+    ("3m_shrink_seed61", "3M: 3 networks, residual MLP 2 blocks, tokens shrunk before flattening"
+     " (2.53 M)", RED),
+    ("1m_unified_seed61", "1M: 1 network, residual MLP 2 blocks, width 512, hidden 1986 (4.83 M),"
+     " unified loss", PURPLE),
 ]
 PANELS = [  # (metric, title, unit factor, unit)
     ("pos_m", "base position error", 1000.0, "mm"),

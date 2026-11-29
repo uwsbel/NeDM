@@ -1,7 +1,8 @@
 """Ball error against horizon: the released 3T, the 1T of 6 layers x 8 heads, width 256, and the
-MLP variants 3M and 1M (``mlp.py``), all seed 61, README.
+MLP variants 3M and 1M (``mlp.py``), all seed 61, README. The 1T and 1M are the unified-loss
+runs (option C).
 
-Reads ``horizon_errors.json`` (in ``artifacts/contact_nrd/arch_ablation/bouncing_ball/``, a stored result of the original runs): free rollouts of the 1,800
+Reads ``horizon_errors.json`` (in ``artifacts/contact_nrd/arch_ablation/bouncing_ball/``, a stored result of the original runs: NRDLab's ``horizon_eval.py``): free rollouts of the 1,800
 test shots from their first state, as the study's test, with the ball's errors at every model step
 up to 1.7 s, on a log time axis. Median over the shots (line) and min to max (shaded); the
 grey bands are the windows of the first contact (ball-floor) and the second (ball-wall).
@@ -31,9 +32,9 @@ TICKS = [0.02, 0.05, 0.1, 0.2, 0.5, 1, 1.7]
 
 SERIES = [  # (key, label, colour)
     ("3t_seed61", "3 networks, transformer 4 layers x 4 heads, width 128\n(released, seed 61)", BLUE),
-    ("1t_6L8H256_seed61", "1 network, transformer 6 layers x 8 heads, width 256\n(4.80 M, seed 61)", ORANGE),
+    ("1t_unified_seed61", "1 network, transformer 6 layers x 8 heads, width 256\n(4.80 M, unified loss, seed 61)", ORANGE),
     ("3m_seed61", "3 networks, MLP trunks 4 blocks, width 128\n(3M, seed 61)", GREEN),
-    ("1m_seed61", "1 network, MLP trunk 4 blocks, width 128\n(1M, core alone, seed 61)", PURPLE),
+    ("1m_unified_seed61", "1 network, MLP trunk 4 blocks, width 128\n(1M, core alone, unified loss, seed 61)", PURPLE),
 ]
 CONTACTS = [("ball_floor", "1st contact\n(floor)"), ("ball_wall", "2nd contact\n(wall)")]
 

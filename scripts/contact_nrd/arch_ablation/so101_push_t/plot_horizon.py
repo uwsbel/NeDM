@@ -1,6 +1,7 @@
-"""SO101 push-T error against horizon: the released 3T and the ablation's 3M, 1T and 1M (seed 61).
+"""SO101 push-T error against horizon: the released 3T and the ablation's 3M, and the 1T and 1M trained with
+the unified loss (seed 61).
 
-Reads ``horizon_errors.json`` (in ``artifacts/contact_nrd/arch_ablation/so101_push_t/``, a stored result of the original runs): free rollouts of the 1 000
+Reads ``horizon_errors.json`` (in ``artifacts/contact_nrd/arch_ablation/so101_push_t/``, a stored result of the original runs: NRDLab's ``horizon_eval.py``): free rollouts of the 1 000
 test shots from their first state, with the T's position and angle errors at every model step up to
 the target step (4 s), on log axes. Median over the shots (line) and min to max (shaded); the grey
 band is the window of the arm's first touch of the T. Writes ``horizon_error.png``.
@@ -25,16 +26,19 @@ SCORES = json.loads((RESULTS / "horizon_errors.json").read_text())
 DT = SCORES["dt"]
 
 BLUE, GREEN, ORANGE, PURPLE = "#2a78d6", "#2e9e5b", "#eb6834", "#8a4fc7"
+GOLD, MAGENTA = "#c98a00", "#d63a8f"
 INK, MUTED, GRID, BAND = "#0b0b0b", "#52514e", "#e4e3df", "#d6d4ce"
 FLOOR = 1e-6  # errors of exactly 0 (float round-off) are drawn at the floor of the log axis
 TICKS = [0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 4]
 
 SERIES = [  # (key, label, colour)
-    ("3t", "3T: 3 networks, transformer (released)", BLUE),
-    ("3m", "3M: 3 networks, MLP", GREEN),
-    ("1t", "1T: 1 network, transformer", ORANGE),
-    ("1m", "1M: 1 network, MLP", PURPLE),
+    ("3t_seed61", "3T: 3 networks, transformer (released)", BLUE),
+    ("3m_seed61", "3M: 3 networks, MLP", GREEN),
+    ("1t_unified_seed61", "1T: 1 network, transformer, unified loss", ORANGE),
+    ("1m_unified_seed61", "1M: 1 network, MLP, unified loss", PURPLE),
 ]
+missing = [s[0] for s in SERIES if s[0] not in SCORES["models"]]
+assert not missing, f"not in horizon_errors.json: {missing} (run horizon_eval.py)"
 PANELS = [("pos_m", "T position error", "mm", 1000.0), ("angle_rad", "T angle error", "deg", 180 / math.pi)]
 
 
