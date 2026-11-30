@@ -19,6 +19,10 @@ in place of the three balanced terms: one one-step loss over all steps in one pe
 contact steps oversampled, the rollout term in the same unit, no balancing; still 150 000
 updates. The run's name gets ``_unified``.
 
+``--solve-ffn`` (1T only): the width moves in steps of 8, which leaves the 1T 2.8 % above the
+3T (2 487 496); with this the blocks' FFN width is solved too (706 in place of 4 x 184 = 736,
+2 421 256 parameters), and the name gets ``_ffn``.
+
 ``--mlp shrink`` / ``--mlp encoder`` (3M only, see ``reproduce/g1_ablation/nets.py``): the 3M
 with its tokens shrunk before flattening (the same parameter count), or with the ball 3M's
 ``MLPEncoder`` as each trunk (its parameter count is not matched). The run's name gets
@@ -38,7 +42,7 @@ LayerNorms (``nets.MLPBackbone``; its Linears have no bias already), at the 1M's
 run's name gets ``_nobias``.
 
 Every model is sized to the 3T's 2 420 190 parameters (the ``MLPEncoder`` 3M excepted). Runs go to
-``runs/ContactNRD-SO101PushT/train-model-ablation/<time>_so101_<arch>[_shrink|_encoder|_encoder_matched][_unified][_lin][_nobias]_s<seed>``. A run stopped by
+``runs/ContactNRD-SO101PushT/train-model-ablation/<time>_so101_<arch>[_ffn][_shrink|_encoder|_encoder_matched][_unified][_lin][_nobias]_s<seed>``. A run stopped by
 the time limit continues from its last check when the same command is run again; a finished run
 is not trained again.
 """
@@ -101,6 +105,9 @@ def cli() -> argparse.Namespace:
                         help="1T / 1M: add the 3T's ridge-fitted linear path (zero head on a linear start)")
     parser.add_argument("--no-bias", action="store_true",
                         help="1M: no position embedding and no LayerNorm bias in the MLP")
+    parser.add_argument("--solve-ffn", action="store_true",
+                        help="1T: also solve the blocks' FFN width (4 x width otherwise) for the "
+                             "3T's count; the name gets _ffn")
     fair.add_loss_arguments(parser)
     return parser.parse_args()
 
@@ -118,7 +125,10 @@ def main(args: argparse.Namespace) -> None:
         raise SystemExit("--linear is for 1T / 1M (the 3M has the linear path already)")
     if args.no_bias and args.arch != "1m":
         raise SystemExit("--no-bias is for the 1M")
-    name = (f"so101_{args.arch}{'' if args.mlp == 'flat' else '_' + args.mlp}"
+    if args.solve_ffn and args.arch != "1t":
+        raise SystemExit("--solve-ffn is for the 1T")
+    name = (f"so101_{args.arch}{'_ffn' if args.solve_ffn else ''}"
+            f"{'' if args.mlp == 'flat' else '_' + args.mlp}"
             f"{'_unified' if args.loss == 'unified' else ''}{'_lin' if args.linear else ''}"
             f"{'_nobias' if args.no_bias else ''}_s{args.seed}")
 
@@ -160,6 +170,7 @@ def main(args: argparse.Namespace) -> None:
             state_dim,
             net3.amax,
             target=REFERENCE_3T_PARAMETERS,
+            solve_ffn=args.solve_ffn,
         )
         if args.linear:
             sizes["linear"] = True

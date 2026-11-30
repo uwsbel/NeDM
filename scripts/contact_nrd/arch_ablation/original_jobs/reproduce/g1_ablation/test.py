@@ -88,6 +88,7 @@ for run in runs:
     label += ", unified loss" if cfg.get("loss") == "unified" else ""
     label += ", linear path" if cfg["sizes"].get("linear") else ""
     label += ", no bias" if cfg["sizes"].get("no_bias") else ""
+    label += f", FFN {cfg['sizes']['ffn']}" if cfg["sizes"].get("ffn") else ""
     label += {"shrink": ", shrunk tokens", "encoder": ", MLPEncoder",
               "encoder_matched": ", MLPEncoder (FFN solved)"}.get(
         cfg["sizes"].get("mlp"), "")

@@ -93,11 +93,13 @@ class MotionObjective(ContactNRDObjective):
 
 
 def run_name(arch: str, budget: str, seed: int, loss: str = "3t", mlp: str = "flat",
-             linear: bool = False, no_bias: bool = False) -> str:
-    return (f"g1_{arch}{'' if mlp == 'flat' else '_' + mlp}"
+             linear: bool = False, no_bias: bool = False, updates: int | None = None,
+             ffn: bool = False, select: str = "motion") -> str:
+    return (f"g1_{arch}{'_ffn' if ffn else ''}{'' if mlp == 'flat' else '_' + mlp}"
+            f"{'_official' if select == 'official' else ''}"
             f"{'_orig' if budget == 'original' else ''}"
             f"{'_unified' if loss == 'unified' else ''}{'_lin' if linear else ''}"
-            f"{'_nobias' if no_bias else ''}_s{seed}")
+            f"{'_nobias' if no_bias else ''}{f'_{updates // 1000}k' if updates else ''}_s{seed}")
 
 
 def find_run(name: str) -> RunDir | None:
@@ -123,6 +125,16 @@ def cli() -> argparse.Namespace:
                         help="1T / 1M: add the 3T's ridge-fitted linear path (zero head on a linear start)")
     parser.add_argument("--no-bias", action="store_true",
                         help="1M: no position embedding and no LayerNorm bias in the MLP")
+    parser.add_argument("--select", choices=("motion", "official"), default="motion",
+                        help="3T / 3M: the score the checks select the best state by. official: "
+                             "the released 3T's (with the contact-event terms); the name gets "
+                             "_official")
+    parser.add_argument("--solve-ffn", action="store_true",
+                        help="1T, matched budget: also solve the blocks' FFN width (4 x width "
+                             "otherwise) for the 3T's count; the name gets _ffn")
+    parser.add_argument("--updates", type=int, default=None,
+                        help="1T / 1M: co-training updates (default: the stage's own 120 000); "
+                             "the name gets _<updates/1000>k")
     fair.add_loss_arguments(parser)
     return parser.parse_args()
 
@@ -142,8 +154,14 @@ def main(args: argparse.Namespace) -> None:
         raise SystemExit("--linear is for 1T / 1M (the 3T and 3M have the linear path already)")
     if args.no_bias and args.arch != "1m":
         raise SystemExit("--no-bias is for the 1M")
+    if args.select == "official" and one:
+        raise SystemExit("--select official is for 3T / 3M (one network predicts no contacts)")
+    if args.solve_ffn and (args.arch != "1t" or args.budget != "matched"):
+        raise SystemExit("--solve-ffn is for the 1T at the matched budget")
+    if args.updates is not None and not one:
+        raise SystemExit("--updates is for 1T / 1M (the 3T and 3M keep the 3T's stages)")
     name = run_name(args.arch, args.budget, args.seed, args.loss, args.mlp, args.linear,
-                    args.no_bias)
+                    args.no_bias, args.updates, args.solve_ffn, args.select)
 
     run = find_run(name)
     if run is not None and run.is_done:
@@ -157,7 +175,8 @@ def main(args: argparse.Namespace) -> None:
     if one:  # co-training only, as reproduce/g1_1t_fair
         cotrain = cfg.trainer.stages[-1]
         assert [t.name for t in cotrain.losses] == ["core", "contact", "rollout"], cotrain.losses
-        cfg.trainer.stages = [replace(cotrain, fits=["setup"], train=["model"])]
+        cfg.trainer.stages = [replace(cotrain, fits=["setup"], train=["model"],
+                                      updates=args.updates or cotrain.updates)]
     history = int(cfg.model.history)
     loss_settings = {"loss": args.loss}
     if args.loss == "unified":
@@ -180,7 +199,8 @@ def main(args: argparse.Namespace) -> None:
                 nets.one_config("transformer", history, net3.smax, net3.amax, width=256),
                 history, net3.smax, net3.amax))
         sizes = nets.one_config("transformer" if args.arch == "1t" else "mlp", history,
-                                net3.smax, net3.amax, target=target, width=width)
+                                net3.smax, net3.amax, target=target, width=width,
+                                solve_ffn=args.solve_ffn)
         if args.linear:
             sizes["linear"] = True
         if args.no_bias:
@@ -193,7 +213,8 @@ def main(args: argparse.Namespace) -> None:
         objective.attach(model)
         trained = model
     else:
-        objective.__class__ = MotionObjective
+        if args.select == "motion":
+            objective.__class__ = MotionObjective
         sizes = {"trunk": "transformer"}
         if args.arch == "3m":
             sizes = {"trunk": "mlp", "mlp": args.mlp,
@@ -212,6 +233,8 @@ def main(args: argparse.Namespace) -> None:
     config = {
         "arch": args.arch,
         "budget": args.budget,
+        "select": "motion" if one else args.select,
+        "updates": [s.updates for s in cfg.trainer.stages],
         "seed": args.seed,
         "history": history,
         "state_dim": net3.smax,

@@ -26,7 +26,7 @@ the name gets ``_ffn``.
 three balanced terms. ``--linear`` (1T / 1M): the 3T's ridge-fitted linear path on the one network
 (``../g1_1t_fair/train.py``). The names get ``_unified`` and ``_lin``.
 
-Runs go to ``runs/<task>/train-model-matched/<time>_<ball|pool>_<arch>[_ffn][_unified][_lin]_s<seed>``
+Runs go to ``runs/<task>/train-model-matched/<time>_<ball|pool>_<arch>[_ffn][_unified][_lin][_150k]_s<seed>``
 (tasks ``ContactNRD-Ball``, ``ContactNRD-Pool``). A run stopped by the time limit continues from
 its last check when the same command is run again; a finished run is not trained again.
 """
@@ -70,9 +70,10 @@ contact), which the untrained 3T built here must have."""
 
 
 def run_name(case: str, arch: str, seed: int, loss: str = "3t", linear: bool = False,
-             ffn: bool = False) -> str:
+             ffn: bool = False, updates: int | None = None) -> str:
     return (f"{CASES[case]['tag']}_{arch}{'_ffn' if ffn else ''}"
-            f"{'_unified' if loss == 'unified' else ''}{'_lin' if linear else ''}_s{seed}")
+            f"{'_unified' if loss == 'unified' else ''}{'_lin' if linear else ''}"
+            f"{f'_{updates // 1000}k' if updates else ''}_s{seed}")
 
 
 def find_run(task: str, name: str) -> RunDir | None:
@@ -93,7 +94,8 @@ def cli() -> argparse.Namespace:
     parser.add_argument("--dataset", default="contact_nrd")
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--updates", type=int, default=None,
-                        help="1T / 1M: co-training updates (default: the stage's own)")
+                        help="1T / 1M: co-training updates (default: the stage's own 120 000); "
+                             "the name gets _<updates/1000>k")
     parser.add_argument("--linear", action="store_true",
                         help="1T / 1M: add the 3T's ridge-fitted linear path (zero head on a linear start)")
     parser.add_argument("--solve-ffn", action="store_true",
@@ -114,7 +116,8 @@ def main(args: argparse.Namespace) -> None:
                          "(the 3M keeps the 3T's terms, linear path and stages)")
     if args.solve_ffn and args.arch != "1t":
         raise SystemExit("--solve-ffn is for the 1T")
-    name = run_name(args.case, args.arch, args.seed, args.loss, args.linear, args.solve_ffn)
+    name = run_name(args.case, args.arch, args.seed, args.loss, args.linear, args.solve_ffn,
+                    args.updates)
 
     run = find_run(task, name)
     if run is not None and run.is_done:
